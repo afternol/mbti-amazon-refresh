@@ -60,23 +60,43 @@ def fetch(asins):
     return items, errors
 
 
+def write(out, items):
+    """全体のファイル（従来の読み方のため）と、ASIN の末尾1文字で分けた小さいファイル（s/<文字>.json）を書く。
+    サイト側は、そのページに出す商品の分だけを読む（2026-12-16）"""
+    (out / "s").mkdir(parents=True, exist_ok=True)
+    at = datetime.now(timezone.utc).isoformat()
+    dump = lambda p, d: p.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    dump(out / "amazon_products.json", {"fetched_at": at, "items": items})
+    shard = {}
+    for a, it in items.items():
+        if it.get("image"):
+            shard.setdefault(a[-1], {})[a] = it["image"]
+    for c in "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+        dump(out / "s" / f"{c}.json", {"fetched_at": at, "img": shard.get(c, {})})
+
+
 def main():
-    asins = json.loads((HERE / "asins.json").read_text(encoding="utf-8"))
-    items, errors = fetch(asins)
-    print(f"asins {len(asins)} / fetched {len(items)} / errors {len(errors)}")
-    for e in errors:
-        print("  ", e)
-    if not items:
-        sys.exit("no items fetched")
     out = HERE / "public"
-    out.mkdir(exist_ok=True)
-    (out / "amazon_products.json").write_text(json.dumps(
-        {"fetched_at": datetime.now(timezone.utc).isoformat(), "items": items},
-        ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    ok = 0
+    # asins.json＝MBTIキャリア（public/）、asins_gadget.json＝gadget suite（public/g/）
+    for name, sub in (("asins.json", ""), ("asins_gadget.json", "g")):
+        f = HERE / name
+        if not f.exists():
+            continue
+        asins = json.loads(f.read_text(encoding="utf-8"))
+        items, errors = fetch(asins)
+        print(f"{name}: asins {len(asins)} / fetched {len(items)} / errors {len(errors)}")
+        for e in errors:
+            print("  ", e)
+        if not items:
+            if not sub:
+                sys.exit("no items fetched")
+            continue
+        (out / sub).mkdir(parents=True, exist_ok=True)
+        write(out / sub, items)
+        ok += len(items)
     (out / "index.html").write_text("<!doctype html><meta charset=utf-8><title>data</title>", encoding="utf-8")
-    print("written", out / "amazon_products.json")
-    if len(items) < len(asins) * 0.9:
-        print(f"::warning::取得率が低い: {len(items)}/{len(asins)}")
+    print("total", ok)
 
 
 if __name__ == "__main__":

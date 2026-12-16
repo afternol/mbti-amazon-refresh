@@ -2,9 +2,9 @@ name: refresh-amazon-images
 
 on:
   schedule:
-    - cron: "0 */12 * * *"      # 12時間ごと（UTC 0時/12時 = JST 9時/21時）。遅延しても24h以内に収まる
+    - cron: "17 */8 * * *"      # 8時間ごと（毎時0分は混雑で遅れるため17分。2026-12-15 に15時間以上空いた）。遅延しても24h以内に収まる
   push:
-    paths: ["asins.json"]       # 記事追加で ASIN が増えたら即更新
+    paths: ["asins.json", "asins_gadget.json", "refresh.py"]       # 記事追加で ASIN が増えたら即更新
   workflow_dispatch:
 
 permissions:
