@@ -36,28 +36,57 @@ def token(ver):
 
 
 def fetch(asins):
+    """GetItems を10件ずつ。回数制限（429）のときは待って取り直す。続けて当たるときは打ち切り、残りは前回の分を使う（load_prev）"""
     ver = os.environ["AMAZON_CREATORS_VERSION"].lstrip("v")
-    tok = token(ver)
-    items, errors = {}, []
+    tok, tok_at = token(ver), time.time()
+    items, errors, streak = {}, [], 0
     for i in range(0, len(asins), 10):
         batch = asins[i:i + 10]
-        for attempt in range(3):
+        if time.time() - tok_at > 2400:
+            tok, tok_at = token(ver), time.time()
+        for attempt in range(5):
             r = requests.post(API, timeout=30, json={
                 "itemIds": batch, "partnerTag": os.environ["AMAZON_PARTNER_TAG"], "marketplace": MARKET,
                 "resources": ["images.primary.medium"]},
                 headers={"Authorization": f"Bearer {tok}, Version {ver}", "x-marketplace": MARKET})
             if r.status_code == 429:
-                time.sleep(2 ** attempt * 2)
+                time.sleep(3 * 2 ** attempt)
                 continue
             break
         if r.status_code != 200:
             errors.append(f"{r.status_code} {batch}: {r.text[:200]}")
+            streak += 1
+            if streak >= 6:
+                errors.append(f"続けて失敗したので打ち切り（残り {len(asins) - i - 10} 件は前回の分を使う）")
+                break
             continue
+        streak = 0
+        at = datetime.now(timezone.utc).isoformat()
         for it in r.json().get("itemsResult", {}).get("items", []):
             img = ((it.get("images", {}).get("primary") or {}).get("medium") or {}).get("url")
-            items[it["asin"]] = {"url": it["detailPageURL"], "image": img}
-        time.sleep(1.1)   # 1 TPS
+            items[it["asin"]] = {"url": it["detailPageURL"], "image": img, "at": at}
+        time.sleep(1.2)   # 1 TPS
     return items, errors
+
+
+PAGES = "https://afternol.github.io/mbti-amazon-refresh/"
+REFETCH_H = 6 if os.environ.get("GITHUB_EVENT_NAME") != "push" else 12   # これより新しい分は取り直さない（ASIN を足したときは新しい商品だけ取ればよい）
+KEEP_H = 20      # 取れなかった商品は、この時間までは前回の分を使う（規約の24時間を超えない）
+
+
+def hours(at):
+    return (datetime.now(timezone.utc) - datetime.fromisoformat(at)).total_seconds() / 3600
+
+
+def load_prev(sub):
+    """いま公開中のデータ（商品ごとの取得時刻つき）。2026-12-16：回数制限に当たった回が、取れた分だけで全体を上書きして画像が半分消えた"""
+    try:
+        d = requests.get(f"{PAGES}{sub + '/' if sub else ''}amazon_products.json?t={int(time.time())}", timeout=60).json()
+        prev = {a: {**it, "at": it.get("at") or d["fetched_at"]} for a, it in d["items"].items()}
+        return {a: it for a, it in prev.items() if hours(it["at"]) < KEEP_H}
+    except Exception as e:
+        print("前回のデータを読めない：", type(e).__name__)
+        return {}
 
 
 def write(out, items):
@@ -67,12 +96,13 @@ def write(out, items):
     at = datetime.now(timezone.utc).isoformat()
     dump = lambda p, d: p.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     dump(out / "amazon_products.json", {"fetched_at": at, "items": items})
-    shard = {}
+    shard, oldest = {}, {}
     for a, it in items.items():
         if it.get("image"):
             shard.setdefault(a[-1], {})[a] = it["image"]
+            oldest[a[-1]] = min(oldest.get(a[-1], at), it.get("at", at))   # サイト側は24時間で使うのをやめる → いちばん古い商品の時刻に合わせる
     for c in "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ":
-        dump(out / "s" / f"{c}.json", {"fetched_at": at, "img": shard.get(c, {})})
+        dump(out / "s" / f"{c}.json", {"fetched_at": oldest.get(c, at), "img": shard.get(c, {})})
 
 
 def main():
@@ -84,8 +114,11 @@ def main():
         if not f.exists():
             continue
         asins = json.loads(f.read_text(encoding="utf-8"))
-        items, errors = fetch(asins)
-        print(f"{name}: asins {len(asins)} / fetched {len(items)} / errors {len(errors)}")
+        prev = load_prev(sub)
+        todo = sorted((a for a in asins if a not in prev or hours(prev[a]["at"]) >= REFETCH_H), key=lambda a: (a in prev, prev.get(a, {}).get("at", "")))   # ない商品 → 古い商品の順
+        got, errors = fetch(todo) if todo else ({}, [])
+        items = {a: got.get(a) or prev.get(a) for a in asins if got.get(a) or prev.get(a)}
+        print(f"{name}: asins {len(asins)} / 取りに行った {len(todo)} / fetched {len(got)} / 前回の分 {len(items) - len(got)} / ない {len(asins) - len(items)} / errors {len(errors)}")
         for e in errors:
             print("  ", e)
         if not items:
