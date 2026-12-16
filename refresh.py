@@ -78,8 +78,8 @@ def write(out, items):
 def main():
     out = HERE / "public"
     ok = 0
-    # asins.json＝MBTIキャリア（public/）、asins_gadget.json＝gadget suite（public/g/）
-    for name, sub in (("asins.json", ""), ("asins_gadget.json", "g")):
+    # asins.json＝MBTIキャリア（public/）、asins_gadget.json＝gadget suite（public/g/）、asins_tebiki.json＝AIのてびき（public/t/）
+    for name, sub in (("asins.json", ""), ("asins_gadget.json", "g"), ("asins_tebiki.json", "t")):
         f = HERE / name
         if not f.exists():
             continue
