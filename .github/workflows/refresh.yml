@@ -4,7 +4,7 @@ on:
   schedule:
     - cron: "17 */8 * * *"      # 8時間ごと（毎時0分は混雑で遅れるため17分。2026-12-15 に15時間以上空いた）。遅延しても24h以内に収まる
   push:
-    paths: ["asins.json", "asins_gadget.json", "asins_tebiki.json", "refresh.py"]       # 記事追加で ASIN が増えたら即更新
+    paths: ["asins.json", "asins_gadget.json", "asins_tebiki.json", "asins_rz.json", "refresh.py"]       # 記事追加で ASIN が増えたら即更新
   workflow_dispatch:
 
 permissions:

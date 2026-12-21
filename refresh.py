@@ -109,7 +109,8 @@ def main():
     out = HERE / "public"
     ok = 0
     # asins.json＝MBTIキャリア（public/）、asins_gadget.json＝gadget suite（public/g/）、asins_tebiki.json＝AIのてびき（public/t/）
-    for name, sub in (("asins.json", ""), ("asins_gadget.json", "g"), ("asins_tebiki.json", "t")):
+    # asins_rz.json＝リインフォースの5媒体（public/rz/。2026-12-22。reinforz-media12/tools/books/amz_sync.py が書く）
+    for name, sub in (("asins.json", ""), ("asins_gadget.json", "g"), ("asins_tebiki.json", "t"), ("asins_rz.json", "rz")):
         f = HERE / name
         if not f.exists():
             continue
